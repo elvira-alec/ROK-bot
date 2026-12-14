@@ -556,3 +556,45 @@ def test_pending_every_point_watched_nearest_first(monkeypatch):
     assert a.check_pending(h) == [] and len(a.pending) == 4
     assert [c[0] for c in calls] == [(191, 370), (181, 382), (181, 382), (178, 388), (176, 364)]
     assert calls[2] == ((181, 382), True)
+
+
+# ---- the resource bar read from its right end (2026-12: an event resource left of food)
+from pathlib import Path as _P
+_RS = _P(__file__).resolve().parent / "real_screens"
+
+
+def test_storage_with_the_event_resource_on_the_left():
+    """Live 2026-12-14: an event crystal (13,983, can't be gathered) appeared left of food and
+    everything was read one place off (crystal as food, food as wood...). The user's own
+    screenshot of the bar at native size, in a real close-view frame."""
+    import cv2
+    f = cv2.imread(str(_RS / "storage_event" / "event_crystal_bar.png"))
+    assert gather.read_storage(f) == {"food": 1_300_000, "wood": 1_100_000, "stone": 309_800,
+                                      "gold": 1_900_000}
+
+
+def test_storage_without_the_event_still_reads():
+    """When the event ends the bar is back to food, wood, stone, gold, gems."""
+    import cv2
+    f = cv2.imread(str(_RS / "army_close" / "rec_0023.jpg"))
+    assert gather.read_storage(f) == {"food": 1_700_000, "wood": 547_500, "stone": 1_600_000,
+                                      "gold": 112_500}
+    f = cv2.imread(str(_RS / "city_view" / "my_city_home.png"))
+    assert gather.read_storage(f) == {"food": 184_000, "wood": 34_295, "stone": 34_689, "gold": 41_469}
+
+
+def test_storage_extra_resources_left_without_the_plus_button(monkeypatch):
+    """No '+' found: counted from the gems (the last, plain number). Any number of extra
+    resources on the left is ignored; with the gems or one of ours missed it reads again."""
+    import numpy as np
+    from rokwatch import screen
+    f = np.zeros((1024, 1821, 3), np.uint8)
+    bar = [T("13,983", 1150), T("2.0M", 1270), T("1.3M", 1390), T("1.1M", 1510), T("309.8K", 1630),
+           T("2,258", 1750)]
+    monkeypatch.setattr(screen, "read_text", lambda frame, region=None, strip=False: bar)
+    assert gather.read_storage(f) == {"food": 2_000_000, "wood": 1_300_000, "stone": 1_100_000,
+                                      "gold": 309_800}
+    bar.insert(0, T("5,000", 1030))                          # two event resources
+    assert gather.read_storage(f)["food"] == 2_000_000
+    del bar[-1]                                              # gems not read: can't tell
+    assert gather.read_storage(f) is None

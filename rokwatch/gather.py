@@ -55,12 +55,45 @@ def parse_amount(text: str):
     return int(round(v))
 
 
+def _storage_plus(frame):
+    """The green '+' button at the right end of the resource bar (after the gems): its centre
+    x and width, or None. Found by colour, a few ms. The bar's slots are a fixed distance
+    apart, ~4.4x the button's width (measured on the PC game, 1852 px wide, and the phone
+    layout, 2868 px)."""
+    import cv2
+    import numpy as np
+    H, W = frame.shape[:2]
+    x0, y1 = int(0.85 * W), int(0.06 * H)
+    hsv = cv2.cvtColor(frame[:y1, x0:], cv2.COLOR_BGR2HSV)
+    m = cv2.inRange(hsv, np.array((45, 140, 130), np.uint8), np.array((85, 255, 255), np.uint8))
+    n, _, st, _ = cv2.connectedComponentsWithStats(m)
+    best = None
+    for i in range(1, n):
+        x, y, w, h, a = st[i]
+        if 0.016 * H <= w <= 0.05 * H and 0.7 <= w / max(h, 1) <= 1.4 and a >= 0.6 * w * h:
+            if best is None or a > best[2]:
+                best = (x0 + x + w / 2, w, a)
+    return (best[0], best[1]) if best else None
+
+
+# the bar's slots counted from its right end: 0 = gems, then gold, stone, wood, food. Anything
+# further left is not ours to read: since 2026-12 an event resource (a crystal, can't be
+# gathered) sits left of food. When an event ends it goes again - counting from the right
+# works either way.
+SLOTS = {1: "gold", 2: "stone", 3: "wood", 4: "food"}
+
+
 def read_storage(frame):
     """Your storage from the resource bar at the top right (shown at the close zoom and in
-    your city): {'food', 'wood', 'stone', 'gold'} or None. The bar's numbers in order, left
-    to right: food, wood, stone, gold, gems."""
+    your city): {'food', 'wood', 'stone', 'gold'} or None (read again).
+
+    Each number is placed by its slot counted from the bar's RIGHT end (the green '+' after
+    the gems), never by its order from the left: events add resources on the left (live
+    2026-12: a crystal before food shifted everything one place - the crystal read as food,
+    food as wood...)."""
     H, W = frame.shape[:2]
-    texts = screen.read_text(frame, (int(0.40 * W), 0, int(0.55 * W), int(0.055 * H)), strip=True)
+    x0 = int(0.40 * W)
+    texts = screen.read_text(frame, (x0, 0, W - x0, int(0.055 * H)), strip=True)
     toks = sorted(((t.center[0], t.text.strip().upper().replace(" ", "")) for t in texts), key=lambda p: p[0])
     # a suffix read as its own word ('1.7' 'M'): put it back on its number
     merged = []
@@ -69,8 +102,8 @@ def read_storage(frame):
             merged[-1] = (merged[-1][0], merged[-1][1] + s)
         else:
             merged.append((x, s))
-    nums = []
-    for i, (_, s) in enumerate(merged):
+    nums = []                                   # (x, value, text)
+    for i, (x, s) in enumerate(merged):
         v = parse_amount(s)
         if v is None:
             continue
@@ -82,13 +115,33 @@ def read_storage(frame):
             # '1.7' with its M lost - the game never shows a decimal without K / M: read again
             # (live 2026-11-16: food and wood 1M+ read as a few units, troops sent for them)
             return None
-        nums.append(v)
-    if len(nums) < 4:
+        nums.append((x, v, s))
+    if not nums:
         return None
-    if len(nums) == 4 and nums[3] < 1000:
-        # one number missed and the gems (468) slid into gold's place: read again
-        return None
-    return dict(zip(KINDS, nums[:4]))
+    plus = _storage_plus(frame)
+    if plus:
+        right, pitch = plus[0], 4.38 * plus[1]
+        off = 0.35                              # a number's centre sits ~1/3 slot left of the next slot
+    else:
+        # no '+' found: the gems must be the last number read (a plain number, no K / M)
+        gx, _, gs = nums[-1]
+        if not re.fullmatch(r"[\d,]+", gs) or len(nums) < 5:
+            return None
+        gaps = sorted(b[0] - a[0] for a, b in zip(nums, nums[1:]))
+        pitch = gaps[len(gaps) // 2]
+        if pitch <= 0:
+            return None
+        right, off = gx, 0.0
+    out = {}
+    for x, v, _ in nums:
+        k = round((right - x) / pitch - off)
+        if k in SLOTS:
+            if SLOTS[k] in out:                 # two numbers in one slot: not sure which - read again
+                return None
+            out[SLOTS[k]] = v
+    if len(out) < 4:
+        return None                             # one missed: read again
+    return {k: out[k] for k in KINDS}
 
 
 def balanced(storage: dict) -> dict:

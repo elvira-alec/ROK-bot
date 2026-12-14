@@ -184,6 +184,10 @@ boxes, the user's snapshots including the Spanish photos).
 - A farm's zoomed-out estimate wobbles a tile or two between rounds. It drew a trail and two
   farms "moving" toward his city raised "pulling troops back". Farms that stay put now have
   no trail and never count as heading home.
+- The storage bar (top right at the close zoom) got an event resource (a crystal) LEFT of food,
+  and reading the numbers left to right shifted every resource by one. `gather.read_storage`
+  now counts slots from the bar's right end (the green '+' after the gems): 1 gold, 2 stone,
+  3 wood, 4 food; anything further left is ignored. Never read it left-to-right again.
 - The debug recording logs each control's duration (`action.ms`) and each capture's
   (`frame.capture_ms`). Check those first when the user says the gaps are slow.
 

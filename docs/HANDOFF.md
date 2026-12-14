@@ -1219,3 +1219,18 @@ after no panel page is open - it was NOT watching overnight. Worth telling the u
     like the send); a gathering troop's kind is matched within 3 tiles when its spot isn't
     exact (one troop's wood went uncounted, kind null), else from `sent`. The bars aren't cut:
     scaled so the biggest storage + incoming fills the track.
+64. **v1.60: an event resource in the storage bar (user, 2026-12-14).** The game added a new
+    resource (a crystal, 13,983; it can't be gathered) to the LEFT of food. `read_storage` took
+    the first four numbers from the left, so the crystal was read as food, food as wood, wood
+    as stone and stone as gold. On the PC window the read region also stopped at 95% of the
+    width, so the gems were never seen. Now every number is placed by its **slot counted from
+    the bar's right end**: the green '+' after the gems (`_storage_plus`, by colour). Slot
+    spacing is 4.38x the button's width, measured at 1852 and 2868 px wide. 0 = gems, 1 gold,
+    2 stone, 3 wood, 4 food; anything further left is ignored. That works with or without
+    the event, and for any number of extra resources. With no '+' found it counts from the
+    gems (the last plain number, needs 5+ numbers), else reads again. Two numbers in one slot,
+    or one of the four missing, means read again. **Never go back to reading the bar
+    left-to-right.** Tests: `test_gather.py::test_storage_with_the_event_resource_on_the_left`
+    (the user's screenshot at native size in a real frame,
+    `tests/real_screens/storage_event/`), `test_storage_without_the_event_still_reads`,
+    `test_storage_extra_resources_left_without_the_plus_button`.
